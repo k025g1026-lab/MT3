@@ -1,74 +1,116 @@
 #include <Novice.h>
-
 #define _USE_MATH_DEFINES
 #include <math.h>
 
-const char kWindowTitle[] = "GC1A_09_ヤナカ_ユウマ_3Dベクトル_";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_4x4行列関数";
 
-// 3次元ベクトル構造体
-struct Vector3 {
-    float x, y, z;
+// 4x4行列の構造体（行ベクトル形式）
+struct Matrix4x4 {
+    float m[4][4];
 };
 
-// 加算
-Vector3 Add(const Vector3& v1, const Vector3& v2) {
-    Vector3 result;
-    result.x = v1.x + v2.x;
-    result.y = v1.y + v2.y;
-    result.z = v1.z + v2.z;
-    return result;
-}
-
-// 減算
-Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
-    Vector3 result;
-    result.x = v1.x - v2.x;
-    result.y = v1.y - v2.y;
-    result.z = v1.z - v2.z;
-    return result;
-}
-
-// スカラー倍
-Vector3 Multiply(float scalar, const Vector3& v) {
-    Vector3 result;
-    result.x = scalar * v.x;
-    result.y = scalar * v.y;
-    result.z = scalar * v.z;
-    return result;
-}
-
-// 内積
-float Dot(const Vector3& v1, const Vector3& v2) {
-    return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
-}
-
-// 長さ（ノルム）
-float Length(const Vector3& v) {
-    return static_cast<float>(sqrt(Dot(v, v)));
-}
-
-// 正規化
-Vector3 Normalize(const Vector3& v) {
-    float len = Length(v);
-    if (len != 0.0f) {
-        Vector3 result;
-        result.x = v.x / len;
-        result.y = v.y / len;
-        result.z = v.z / len;
-        return result;
+// 単位行列の作成
+Matrix4x4 MakeIdentity4x4() {
+    Matrix4x4 result;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            result.m[i][j] = (i == j) ? 1.0f : 0.0f;
+        }
     }
-    // ゼロベクトルの場合はそのまま返す
-    return v;
+    return result;
 }
 
-// 3次元ベクトルの画面表示（2次元版と同様の形式）
+// 行列の加法
+Matrix4x4 Add(const Matrix4x4& m1, const Matrix4x4& m2) {
+    Matrix4x4 result;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            result.m[i][j] = m1.m[i][j] + m2.m[i][j];
+        }
+    }
+    return result;
+}
+
+// 行列の減法
+Matrix4x4 Subtract(const Matrix4x4& m1, const Matrix4x4& m2) {
+    Matrix4x4 result;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            result.m[i][j] = m1.m[i][j] - m2.m[i][j];
+        }
+    }
+    return result;
+}
+
+// 行列の積
+Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
+    Matrix4x4 result = {};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                result.m[i][j] += m1.m[i][k] * m2.m[k][j];
+            }
+        }
+    }
+    return result;
+}
+
+// 転置行列
+Matrix4x4 Transpose(const Matrix4x4& m) {
+    Matrix4x4 result;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            result.m[i][j] = m.m[j][i];
+        }
+    }
+    return result;
+}
+
+// 逆行列（ガウス・ジョルダン法）
+Matrix4x4 Inverse(const Matrix4x4& m) {
+    Matrix4x4 result = m;
+    Matrix4x4 identity = MakeIdentity4x4();
+
+    for (int i = 0; i < 4; ++i) {
+        // ピボットが0の場合は簡易的に単位行列を返す
+        if (result.m[i][i] == 0.0f) {
+            return MakeIdentity4x4();
+        }
+
+        float pivot = result.m[i][i];
+        for (int j = 0; j < 4; ++j) {
+            result.m[i][j] = static_cast<float>(result.m[i][j] / pivot);
+            identity.m[i][j] = static_cast<float>(identity.m[i][j] / pivot);
+        }
+
+        for (int k = 0; k < 4; ++k) {
+            if (k != i) {
+                float factor = result.m[k][i];
+                for (int j = 0; j < 4; ++j) {
+                    result.m[k][j] -= factor * result.m[i][j];
+                    identity.m[k][j] -= factor * identity.m[i][j];
+                }
+            }
+        }
+    }
+    return identity;
+}
+
+// 行列の画面表示関数
+static const int kRowHeight = 20;
 static const int kColumnWidth = 60;
 
-void VectorScreenPrintf(int x, int y, const Vector3& vector, const char* label) {
-    Novice::ScreenPrintf(x, y, "%.02f", vector.x);
-    Novice::ScreenPrintf(x + kColumnWidth, y, "%.02f", vector.y);
-    Novice::ScreenPrintf(x + kColumnWidth * 2, y, "%.02f", vector.z);
-    Novice::ScreenPrintf(x + kColumnWidth * 3, y, "%s", label);
+void MatrixScreenPrintf(int x, int y, const Matrix4x4& matrix, const char* label) {
+    Novice::ScreenPrintf(x, y, "%s", label);
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column < 4; ++column) {
+            Novice::ScreenPrintf(
+                x + column * kColumnWidth,
+                y + (row + 1) * kRowHeight,
+                "%6.02f", matrix.m[row][column]
+            );
+        }
+    }
 }
 
 // Windowsアプリでのエントリーポイント(main関数)
@@ -80,6 +122,21 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     // キー入力結果を受け取る箱
     char keys[256] = { 0 };
     char preKeys[256] = { 0 };
+
+    // 行列
+    Matrix4x4 m1 = {
+        3.2f, 0.7f, 9.6f, 4.4f,
+        5.5f, 1.3f, 7.8f, 2.1f,
+        6.9f, 8.0f, 2.6f, 1.0f,
+        0.5f, 7.2f, 5.1f, 3.3f
+    };
+
+    Matrix4x4 m2 = {
+        4.1f, 6.5f, 3.3f, 2.2f,
+        8.8f, 0.6f, 9.9f, 7.7f,
+        1.1f, 5.5f, 6.6f, 0.0f,
+        3.3f, 9.9f, 8.8f, 2.2f
+    };
 
     // ウィンドウの×ボタンが押されるまでループ
     while (Novice::ProcessMessage() == 0) {
@@ -94,18 +151,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         /// ↓更新処理ここから
         ///
 
-        // テスト用ベクトル
-        Vector3 v1 = { 1.0f, 3.0f, -5.0f };
-        Vector3 v2 = { 4.0f, -1.0f, 2.0f };
-        float k = 4.0f;
-
-        // 各種演算
-        Vector3 resultAdd = Add(v1, v2);
-        Vector3 resultSubtract = Subtract(v1, v2);
-        Vector3 resultMultiply = Multiply(k, v1);
-        float resultDot = Dot(v1, v2);
-        float resultLength = Length(v1);
-        Vector3 resultNormalize = Normalize(v2);
+        Matrix4x4 resultAdd = Add(m1, m2);
+        Matrix4x4 resultSubtract = Subtract(m1, m2);
+        Matrix4x4 resultMultiply = Multiply(m1, m2);
+        Matrix4x4 inverseM1 = Inverse(m1);
+        Matrix4x4 inverseM2 = Inverse(m2);
+        Matrix4x4 transposeM1 = Transpose(m1);
+        Matrix4x4 transposeM2 = Transpose(m2);
+        Matrix4x4 identity = MakeIdentity4x4();
 
         ///
         /// ↑更新処理ここまで
@@ -114,24 +167,31 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         ///
         /// ↓描画処理ここから
         ///
+        int x = 0;
 
-        int kRowHeight = 20;  // 行間隔
+        // Add
+        MatrixScreenPrintf(x, 0, resultAdd, "Add");
 
-        // 計算結果の表示
-        VectorScreenPrintf(0, kRowHeight * 0, resultAdd, " : Add");
-        VectorScreenPrintf(0, kRowHeight * 1, resultSubtract, " : Subtract");
-        VectorScreenPrintf(0, kRowHeight * 2, resultMultiply, " : Multiply");
+        // Subtract
+        MatrixScreenPrintf(x, kRowHeight * 6, resultSubtract, "Subtract");
 
-        // 内積
-        Novice::ScreenPrintf(0, kRowHeight * 3, "%.02f", resultDot);
-        Novice::ScreenPrintf(0 + kColumnWidth * 3, kRowHeight * 3, " : Dot");
+        // Multiply
+        MatrixScreenPrintf(x, kRowHeight * 12, resultMultiply, "Multiply");
 
-        // 長さ（ノルム）
-        Novice::ScreenPrintf(0, kRowHeight * 4, "%.02f", resultLength);
-        Novice::ScreenPrintf(0 + kColumnWidth * 3, kRowHeight * 4, " : Length");
+        // inverseM1
+        MatrixScreenPrintf(x, kRowHeight * 18, inverseM1, "inverseM1");
 
-        // 正規化結果
-        VectorScreenPrintf(0, kRowHeight * 5, resultNormalize, " : Normalize");
+        // inverseM2
+        MatrixScreenPrintf(x, kRowHeight * 24, inverseM2, "inverseM2");
+
+        // transposeM1（右側）
+        MatrixScreenPrintf(x + kColumnWidth * 5, 0, transposeM1, "transposeM1");
+
+        // transposeM2（右側）
+        MatrixScreenPrintf(x + kColumnWidth * 5, kRowHeight * 6, transposeM2, "transposeM2");
+
+        // identity（右側下）
+        MatrixScreenPrintf(x + kColumnWidth * 5, kRowHeight * 12, identity, "identity");
 
         ///
         /// ↑描画処理ここまで
