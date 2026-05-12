@@ -5,5 +5,5 @@
     <BuildType Name="Release" />
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="MT_3_01/MT_3_01.vcxproj" />
+  <Project Path="MT_3_01/MT_3_01.vcxproj" Id="394358ed-f125-4dff-9445-5d6d3de6cfd9" />
 </Solution>
