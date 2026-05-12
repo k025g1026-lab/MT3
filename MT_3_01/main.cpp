@@ -1,6 +1,6 @@
 #include <Novice.h>
 #define _USE_MATH_DEFINES
-#include <math.h>
+#include <cmath>
 
 const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_4x4行列関数";
 
