@@ -2,7 +2,7 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_回転行列";
+const char kWindowTitle[] = "GC2A_07_ヤナカ_ユウマ_3次元回転行列";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -27,39 +27,47 @@ Matrix4x4 MakeIdentity4x4() {
     return result;
 }
 
-// 平行移動行列
-Matrix4x4 MakeTranslateMatrix(const Vector3& translate) {
+// X軸回転行列
+Matrix4x4 MakeRotateXMatrix(float radian) {
     Matrix4x4 result = MakeIdentity4x4();
-    result.m[3][0] = translate.x;
-    result.m[3][1] = translate.y;
-    result.m[3][2] = translate.z;
+    result.m[1][1] = std::cos(radian);
+    result.m[1][2] = std::sin(radian);
+    result.m[2][1] = -std::sin(radian);
+    result.m[2][2] = std::cos(radian);
     return result;
 }
 
-// 拡大縮小行列
-Matrix4x4 MakeScaleMatrix(const Vector3& scale) {
+// Y軸回転行列
+Matrix4x4 MakeRotateYMatrix(float radian) {
     Matrix4x4 result = MakeIdentity4x4();
-    result.m[0][0] = scale.x;
-    result.m[1][1] = scale.y;
-    result.m[2][2] = scale.z;
+    result.m[0][0] = std::cos(radian);
+    result.m[0][2] = -std::sin(radian);
+    result.m[2][0] = std::sin(radian);
+    result.m[2][2] = std::cos(radian);
     return result;
 }
 
-// 座標変換（行ベクトル × 行列）
-Vector3 Transform(const Vector3& vector, const Matrix4x4& matrix) {
-    Vector3 result;
-    float w = vector.x * matrix.m[0][3] + vector.y * matrix.m[1][3] + vector.z * matrix.m[2][3] + matrix.m[3][3];
-    result.x = (vector.x * matrix.m[0][0] + vector.y * matrix.m[1][0] + vector.z * matrix.m[2][0] + matrix.m[3][0]) / w;
-    result.y = (vector.x * matrix.m[0][1] + vector.y * matrix.m[1][1] + vector.z * matrix.m[2][1] + matrix.m[3][1]) / w;
-    result.z = (vector.x * matrix.m[0][2] + vector.y * matrix.m[1][2] + vector.z * matrix.m[2][2] + matrix.m[3][2]) / w;
+// Z軸回転行列
+Matrix4x4 MakeRotateZMatrix(float radian) {
+    Matrix4x4 result = MakeIdentity4x4();
+    result.m[0][0] = std::cos(radian);
+    result.m[0][1] = std::sin(radian);
+    result.m[1][0] = -std::sin(radian);
+    result.m[1][1] = std::cos(radian);
     return result;
 }
 
-// ベクトル画面表示
-void VectorScreenPrintf(int x, int y, const Vector3& vector, const char* label) {
-    Novice::ScreenPrintf(x, y, "%s", label);
-    Novice::ScreenPrintf(x, y + 20, "%6.02f %6.02f %6.02f",
-        vector.x, vector.y, vector.z);
+// 行列の積
+Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
+    Matrix4x4 result = {};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                result.m[i][j] += m1.m[i][k] * m2.m[k][j];
+            }
+        }
+    }
+    return result;
 }
 
 // 行列画面表示
@@ -90,22 +98,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     char preKeys[256] = { 0 };
 
     // テストデータ
-    Vector3 translate = { 4.1f, 2.6f, 0.8f };
-    Vector3 scale = { 1.5f, 5.2f, 7.3f };
-    Vector3 point = { 2.3f, 3.8f, 1.4f };
+    Vector3 rotate{ 0.4f, 1.43f, -0.8f };
 
-    Matrix4x4 translateMatrix = MakeTranslateMatrix(translate);
-    Matrix4x4 scaleMatrix = MakeScaleMatrix(scale);
+    Matrix4x4 rotateXMatrix = MakeRotateXMatrix(rotate.x);
+    Matrix4x4 rotateYMatrix = MakeRotateYMatrix(rotate.y);
+    Matrix4x4 rotateZMatrix = MakeRotateZMatrix(rotate.z);
 
-    // 座標変換用テスト行列
-    Matrix4x4 transformMatrix = {
-        1.0f, 2.0f, 3.0f, 4.0f,
-        3.0f, 1.0f, 1.0f, 2.0f,
-        1.0f, 4.0f, 2.0f, 3.0f,
-        2.0f, 2.0f, 1.0f, 3.0f
-    };
-
-    Vector3 transformed = Transform(point, transformMatrix);
+    // XYZ回転行列の合成（Z → Y → X の順）
+    Matrix4x4 rotateXYZMatrix = Multiply(rotateXMatrix, Multiply(rotateYMatrix, rotateZMatrix));
 
     // ウィンドウの×ボタンが押されるまでループ
     while (Novice::ProcessMessage() == 0) {
@@ -120,7 +120,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         /// ↓更新処理ここから
         ///
 
-        transformed = Transform(point, transformMatrix);
+        // 毎フレーム再計算
+        rotateXMatrix = MakeRotateXMatrix(rotate.x);
+        rotateYMatrix = MakeRotateYMatrix(rotate.y);
+        rotateZMatrix = MakeRotateZMatrix(rotate.z);
+        rotateXYZMatrix = Multiply(rotateXMatrix, Multiply(rotateYMatrix, rotateZMatrix));
 
         ///
         /// ↑更新処理ここまで
@@ -130,10 +134,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         /// ↓描画処理ここから
         ///
 
-        VectorScreenPrintf(0, 0, transformed, "transformed");
-
-        MatrixScreenPrintf(0, kRowHeight * 3, translateMatrix, "translateMatrix");
-        MatrixScreenPrintf(0, kRowHeight * 9, scaleMatrix, "scaleMatrix");
+        MatrixScreenPrintf(0, 0, rotateXMatrix, "rotateXMatrix");
+        MatrixScreenPrintf(0, kRowHeight * 5, rotateYMatrix, "rotateYMatrix");
+        MatrixScreenPrintf(0, kRowHeight * 10, rotateZMatrix, "rotateZMatrix");
+        MatrixScreenPrintf(0, kRowHeight * 15, rotateXYZMatrix, "rotateXYZMatrix");
 
         ///
         /// ↑描画処理ここまで
