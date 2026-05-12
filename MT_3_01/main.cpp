@@ -2,7 +2,7 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_拡大縮小平行移動行列";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_回転行列";
 
 // 3次元ベクトル構造体
 struct Vector3 {
