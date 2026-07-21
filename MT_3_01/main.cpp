@@ -1,10 +1,10 @@
 #include <Novice.h>
 #define _USE_MATH_DEFINES
 #include <cmath>
-#include <algorithm>  // std::clamp 用
+#include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_点と線の距離";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_球と平面の衝突判定";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -13,16 +13,16 @@ struct Vector3 {
     float z;
 };
 
-// 線分構造体
-struct Segment {
-    Vector3 origin;
-    Vector3 diff;
-};
-
 // 球構造体
 struct Sphere {
     Vector3 center;
     float radius;
+};
+
+// 平面構造体
+struct Plane {
+    Vector3 normal;   // 法線
+    float distance;   // 距離
 };
 
 // 4x4行列の構造体
@@ -180,42 +180,51 @@ Vector3 Add(const Vector3& v1, const Vector3& v2) {
     return { v1.x + v2.x, v1.y + v2.y, v1.z + v2.z };
 }
 
-// Project（正射影ベクトル）
-Vector3 Project(const Vector3& v1, const Vector3& v2) {
-    float dot = v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
-    float len2 = v2.x * v2.x + v2.y * v2.y + v2.z * v2.z;
-    if (len2 == 0.0f) return { 0.0f, 0.0f, 0.0f };
-    float t = dot / len2;
-    return { v2.x * t, v2.y * t, v2.z * t };
+// スカラー倍
+Vector3 Multiply(float scalar, const Vector3& v) {
+    return { v.x * scalar, v.y * scalar, v.z * scalar };
 }
 
-// ClosestPoint（線分上の最近接点）★修正版
-Vector3 ClosestPoint(const Vector3& point, const Segment& segment) {
-    // 始点から点へのベクトル
-    Vector3 p = Subtract(point, segment.origin);
+// 内積
+float Dot(const Vector3& v1, const Vector3& v2) {
+    return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+}
 
-    // 線分の長さの2乗
-    float len2 = segment.diff.x * segment.diff.x +
-        segment.diff.y * segment.diff.y +
-        segment.diff.z * segment.diff.z;
-
-    // 長さ0の場合は始点を返す
-    if (len2 == 0.0f) {
-        return segment.origin;
-    }
-
-    // パラメータ t を計算
-    float t = (p.x * segment.diff.x + p.y * segment.diff.y + p.z * segment.diff.z) / len2;
-
-    // ★線分の範囲に制限（ここが重要）
-    t = std::clamp(t, 0.0f, 1.0f);
-
-    // 最近接点 = 始点 + t * 差分ベクトル
+// クロス積
+Vector3 Cross(const Vector3& v1, const Vector3& v2) {
     return {
-        segment.origin.x + segment.diff.x * t,
-        segment.origin.y + segment.diff.y * t,
-        segment.origin.z + segment.diff.z * t
+        v1.y * v2.z - v1.z * v2.y,
+        v1.z * v2.x - v1.x * v2.z,
+        v1.x * v2.y - v1.y * v2.x
     };
+}
+
+// 長さ
+float Length(const Vector3& v) {
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+// 正規化
+Vector3 Normalize(const Vector3& v) {
+    float len = Length(v);
+    if (len == 0.0f) return { 0.0f, 0.0f, 0.0f };
+    return { v.x / len, v.y / len, v.z / len };
+}
+
+// 法線に垂直なベクトルを1つ求める
+Vector3 Perpendicular(const Vector3& vector) {
+    if (vector.x != 0.0f || vector.y != 0.0f) {
+        return { -vector.y, vector.x, 0.0f };
+    }
+    return { 0.0f, -vector.z, vector.y };
+}
+
+// 球と平面の衝突判定
+bool IsCollision(const Sphere& sphere, const Plane& plane) {
+    // 球の中心から平面までの符号付き距離
+    float dist = Dot(sphere.center, plane.normal) - plane.distance;
+    // 距離の絶対値が半径以下なら衝突
+    return std::abs(dist) <= sphere.radius;
 }
 
 // グリッド描画
@@ -245,7 +254,7 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
 
 // 球描画
 void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    const uint32_t kSubdivision = 12;
+    const uint32_t kSubdivision = 16;
     const float kLonEvery = 2.0f * float(M_PI) / float(kSubdivision);
     const float kLatEvery = float(M_PI) / float(kSubdivision);
     for (uint32_t latIndex = 0; latIndex < kSubdivision; ++latIndex) {
@@ -278,6 +287,36 @@ void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, con
     }
 }
 
+// 平面描画（擬似コードに基づく）
+void DrawPlane(const Plane& plane, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
+    // 1. 中心点
+    Vector3 center = Multiply(plane.distance, plane.normal);
+
+    // 2. 法線に垂直なベクトル
+    Vector3 perpendiculars[4];
+    perpendiculars[0] = Normalize(Perpendicular(plane.normal));
+    // 3. 逆ベクトル
+    perpendiculars[1] = { -perpendiculars[0].x, -perpendiculars[0].y, -perpendiculars[0].z };
+    // 4. クロス積
+    perpendiculars[2] = Cross(plane.normal, perpendiculars[0]);
+    // 5. 逆ベクトル
+    perpendiculars[3] = { -perpendiculars[2].x, -perpendiculars[2].y, -perpendiculars[2].z };
+
+    // 6. 4頂点を求める
+    Vector3 points[4];
+    for (int32_t index = 0; index < 4; ++index) {
+        Vector3 extend = Multiply(2.0f, perpendiculars[index]);
+        Vector3 point = Add(center, extend);
+        points[index] = Transform(Transform(point, viewProjectionMatrix), viewportMatrix);
+    }
+
+    // 矩形を描画
+    Novice::DrawLine((int)points[0].x, (int)points[0].y, (int)points[2].x, (int)points[2].y, color);
+    Novice::DrawLine((int)points[2].x, (int)points[2].y, (int)points[1].x, (int)points[1].y, color);
+    Novice::DrawLine((int)points[1].x, (int)points[1].y, (int)points[3].x, (int)points[3].y, color);
+    Novice::DrawLine((int)points[3].x, (int)points[3].y, (int)points[0].x, (int)points[0].y, color);
+}
+
 // Windowsアプリ
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Novice::Initialize(kWindowTitle, 1280, 720);
@@ -289,26 +328,29 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // テストデータ
-    Segment segment = { {-2.0f, -1.0f, 0.0f}, {3.0f, 2.0f, 2.0f} };
-    Vector3 point = { -1.5f, 0.6f, 0.6f };
+    // 球
+    Sphere sphere = { {0.0f, 1.0f, 0.0f}, 0.5f };
+
+    // 平面（初期はXZ平面に近い）
+    Plane plane = { {0.0f, 1.0f, 0.0f}, 0.0f };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
         memcpy(preKeys, keys, 256);
         Novice::GetHitKeyStateAll(keys);
 
-        // 計算
-        Vector3 project = Project(Subtract(point, segment.origin), segment.diff);
-        Vector3 closestPoint = ClosestPoint(point, segment);
-
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("Point", &point.x, 0.01f);
-        ImGui::DragFloat3("Segment origin", &segment.origin.x, 0.01f);
-        ImGui::DragFloat3("Segment diff", &segment.diff.x, 0.01f);
-        ImGui::InputFloat3("Project", &project.x, "%.3f", ImGuiInputTextFlags_ReadOnly);
+        ImGui::DragFloat3("Sphere.Center", &sphere.center.x, 0.01f);
+        ImGui::DragFloat("Sphere.Radius", &sphere.radius, 0.01f);
+        ImGui::DragFloat3("Plane.Normal", &plane.normal.x, 0.01f);
+        // 法線を編集したら必ず正規化
+        plane.normal = Normalize(plane.normal);
+        ImGui::DragFloat("Plane.Distance", &plane.distance, 0.01f);
         ImGui::End();
+
+        // 衝突判定
+        bool collision = IsCollision(sphere, plane);
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -320,16 +362,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // 線分描画
-        Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
-        Vector3 end = Transform(Transform(Add(segment.origin, segment.diff), viewProjectionMatrix), viewportMatrix);
-        Novice::DrawLine((int)start.x, (int)start.y, (int)end.x, (int)end.y, WHITE);
+        // 平面描画
+        DrawPlane(plane, viewProjectionMatrix, viewportMatrix, WHITE);
 
-        // 点の描画（球で）
-        Sphere pointSphere = { point, 0.01f };
-        Sphere closestPointSphere = { closestPoint, 0.01f };
-        DrawSphere(pointSphere, viewProjectionMatrix, viewportMatrix, RED);
-        DrawSphere(closestPointSphere, viewProjectionMatrix, viewportMatrix, BLACK);
+        // 球描画（衝突時は赤）
+        DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
 
         Novice::EndFrame();
 
