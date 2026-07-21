@@ -5,7 +5,7 @@
 #include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_2次ベジェ曲線";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_階層構造";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -165,44 +165,6 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
     return result;
 }
 
-// 線形補間
-Vector3 Lerp(const Vector3& v1, const Vector3& v2, float t) {
-    return {
-        v1.x + (v2.x - v1.x) * t,
-        v1.y + (v2.y - v1.y) * t,
-        v1.z + (v2.z - v1.z) * t
-    };
-}
-
-// 2次ベジェ曲線描画
-void DrawBezier(const Vector3& controlPoint0, const Vector3& controlPoint1, const Vector3& controlPoint2,
-    const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-
-    const int kDivision = 32; // 分割数
-    Vector3 prevPoint = controlPoint0;
-
-    for (int i = 1; i <= kDivision; ++i) {
-        float t = float(i) / float(kDivision);
-
-        // 2次ベジェ曲線の計算（Lerpを使った方法）
-        Vector3 p0p1 = Lerp(controlPoint0, controlPoint1, t);
-        Vector3 p1p2 = Lerp(controlPoint1, controlPoint2, t);
-        Vector3 point = Lerp(p0p1, p1p2, t);
-
-        // スクリーン座標に変換して線を描画
-        Vector3 screenPrev = Transform(Transform(prevPoint, viewProjectionMatrix), viewportMatrix);
-        Vector3 screenCurr = Transform(Transform(point, viewProjectionMatrix), viewportMatrix);
-
-        Novice::DrawLine(
-            (int)screenPrev.x, (int)screenPrev.y,
-            (int)screenCurr.x, (int)screenCurr.y,
-            color
-        );
-
-        prevPoint = point;
-    }
-}
-
 // グリッド描画
 void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix) {
     const float kGridHalfWidth = 2.0f;
@@ -228,7 +190,7 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
     }
 }
 
-// 球描画（コントロールポイント用）
+// 球描画
 void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
     const uint32_t kSubdivision = 12;
     const float kLonEvery = 2.0f * float(M_PI) / float(kSubdivision);
@@ -274,11 +236,22 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // コントロールポイント（実装例の初期値）
-    Vector3 controlPoints[3] = {
-        {-0.8f, 0.58f, 1.0f},
-        { 1.76f, 1.0f, -0.3f},
-        { 0.94f, -0.7f, 2.3f}
+    // 実装例の初期値
+    // [0]:肩  [1]:肘  [2]:手
+    Vector3 translates[3] = {
+        {0.2f, 1.0f, 0.0f},
+        {0.4f, 0.0f, 0.0f},
+        {0.3f, 0.0f, 0.0f}
+    };
+    Vector3 rotates[3] = {
+        {0.0f, 0.0f, -0.8f},
+        {0.0f, 0.0f, -1.4f},
+        {0.0f, 0.0f, 0.0f}
+    };
+    Vector3 scales[3] = {
+        {1.0f, 1.0f, 1.0f},
+        {1.0f, 1.0f, 1.0f},
+        {1.0f, 1.0f, 1.0f}
     };
 
     while (Novice::ProcessMessage() == 0) {
@@ -288,10 +261,37 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("controlPoints[0]", &controlPoints[0].x, 0.01f);
-        ImGui::DragFloat3("controlPoints[1]", &controlPoints[1].x, 0.01f);
-        ImGui::DragFloat3("controlPoints[2]", &controlPoints[2].x, 0.01f);
+        ImGui::DragFloat3("translates[0]", &translates[0].x, 0.01f);
+        ImGui::DragFloat3("rotates[0]", &rotates[0].x, 0.01f);
+        ImGui::DragFloat3("scales[0]", &scales[0].x, 0.01f);
+        ImGui::DragFloat3("translates[1]", &translates[1].x, 0.01f);
+        ImGui::DragFloat3("rotates[1]", &rotates[1].x, 0.01f);
+        ImGui::DragFloat3("scales[1]", &scales[1].x, 0.01f);
+        ImGui::DragFloat3("translates[2]", &translates[2].x, 0.01f);
+        ImGui::DragFloat3("rotates[2]", &rotates[2].x, 0.01f);
+        ImGui::DragFloat3("scales[2]", &scales[2].x, 0.01f);
         ImGui::End();
+
+        // 階層構造のワールド行列を計算
+        Matrix4x4 localMatrices[3];
+        Matrix4x4 worldMatrices[3];
+
+        for (int i = 0; i < 3; ++i) {
+            localMatrices[i] = MakeAffineMatrix(scales[i], rotates[i], translates[i]);
+        }
+
+        // 肩（親なし）
+        worldMatrices[0] = localMatrices[0];
+        // 肘（肩の子）
+        worldMatrices[1] = Multiply(worldMatrices[0], localMatrices[1]);
+        // 手（肘の子）
+        worldMatrices[2] = Multiply(worldMatrices[1], localMatrices[2]);
+
+        // 各関節のワールド位置を取得（原点を変換）
+        Vector3 jointPositions[3];
+        for (int i = 0; i < 3; ++i) {
+            jointPositions[i] = Transform({ 0.0f, 0.0f, 0.0f }, worldMatrices[i]);
+        }
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -303,15 +303,26 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // ベジェ曲線描画
-        DrawBezier(controlPoints[0], controlPoints[1], controlPoints[2],
-            viewProjectionMatrix, viewportMatrix, BLUE);
+        // 関節を球で描画
+        // 肩：赤
+        Sphere shoulder = { jointPositions[0], 0.05f };
+        DrawSphere(shoulder, viewProjectionMatrix, viewportMatrix, RED);
 
-        // コントロールポイントを小さい黒球で描画
-        for (int i = 0; i < 3; ++i) {
-            Sphere pointSphere = { controlPoints[i], 0.01f };
-            DrawSphere(pointSphere, viewProjectionMatrix, viewportMatrix, BLACK);
-        }
+        // 肘：緑
+        Sphere elbow = { jointPositions[1], 0.05f };
+        DrawSphere(elbow, viewProjectionMatrix, viewportMatrix, GREEN);
+
+        // 手：青
+        Sphere hand = { jointPositions[2], 0.05f };
+        DrawSphere(hand, viewProjectionMatrix, viewportMatrix, BLUE);
+
+        // 肩-肘、肘-手の線を描画
+        Vector3 screenShoulder = Transform(Transform(jointPositions[0], viewProjectionMatrix), viewportMatrix);
+        Vector3 screenElbow = Transform(Transform(jointPositions[1], viewProjectionMatrix), viewportMatrix);
+        Vector3 screenHand = Transform(Transform(jointPositions[2], viewProjectionMatrix), viewportMatrix);
+
+        Novice::DrawLine((int)screenShoulder.x, (int)screenShoulder.y, (int)screenElbow.x, (int)screenElbow.y, WHITE);
+        Novice::DrawLine((int)screenElbow.x, (int)screenElbow.y, (int)screenHand.x, (int)screenHand.y, WHITE);
 
         Novice::EndFrame();
 
