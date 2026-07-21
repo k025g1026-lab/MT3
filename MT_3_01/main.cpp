@@ -4,7 +4,7 @@
 #include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_線と平面の衝突判定";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_AABBとAABBの衝突判定";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -13,16 +13,10 @@ struct Vector3 {
     float z;
 };
 
-// 線分構造体
-struct Segment {
-    Vector3 origin;
-    Vector3 diff;
-};
-
-// 平面構造体
-struct Plane {
-    Vector3 normal;
-    float distance;
+// AABB構造体
+struct AABB {
+    Vector3 min;
+    Vector3 max;
 };
 
 // 4x4行列の構造体
@@ -170,72 +164,19 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
     return result;
 }
 
-// 減算
-Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
-    return { v1.x - v2.x, v1.y - v2.y, v1.z - v2.z };
+// AABB同士の衝突判定
+bool IsCollision(const AABB& a, const AABB& b) {
+    return (a.min.x <= b.max.x && a.max.x >= b.min.x) &&
+        (a.min.y <= b.max.y && a.max.y >= b.min.y) &&
+        (a.min.z <= b.max.z && a.max.z >= b.min.z);
 }
 
-// 加算
-Vector3 Add(const Vector3& v1, const Vector3& v2) {
-    return { v1.x + v2.x, v1.y + v2.y, v1.z + v2.z };
-}
-
-// スカラー倍
-Vector3 Multiply(float scalar, const Vector3& v) {
-    return { v.x * scalar, v.y * scalar, v.z * scalar };
-}
-
-// 内積
-float Dot(const Vector3& v1, const Vector3& v2) {
-    return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
-}
-
-// クロス積
-Vector3 Cross(const Vector3& v1, const Vector3& v2) {
-    return {
-        v1.y * v2.z - v1.z * v2.y,
-        v1.z * v2.x - v1.x * v2.z,
-        v1.x * v2.y - v1.y * v2.x
-    };
-}
-
-// 長さ
-float Length(const Vector3& v) {
-    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-}
-
-// 正規化
-Vector3 Normalize(const Vector3& v) {
-    float len = Length(v);
-    if (len == 0.0f) return { 0.0f, 0.0f, 0.0f };
-    return { v.x / len, v.y / len, v.z / len };
-}
-
-// 法線に垂直なベクトルを1つ求める
-Vector3 Perpendicular(const Vector3& vector) {
-    if (vector.x != 0.0f || vector.y != 0.0f) {
-        return { -vector.y, vector.x, 0.0f };
-    }
-    return { 0.0f, -vector.z, vector.y };
-}
-
-// 線分と平面の衝突判定
-bool IsCollision(const Segment& segment, const Plane& plane) {
-    // 分母（線分方向と法線の内積）
-    float denom = Dot(segment.diff, plane.normal);
-
-    // 平行の場合
-    if (std::abs(denom) < 1e-6f) {
-        // 始点が平面上にあるかどうか
-        float dist = Dot(segment.origin, plane.normal) - plane.distance;
-        return std::abs(dist) < 1e-6f;
-    }
-
-    // パラメータ t を計算
-    float t = (plane.distance - Dot(segment.origin, plane.normal)) / denom;
-
-    // 線分の範囲内なら衝突
-    return t >= 0.0f && t <= 1.0f;
+// min/maxが入れ替わらないように修正
+void EnsureMinMax(AABB& aabb) {
+    float tmp;
+    if (aabb.min.x > aabb.max.x) { tmp = aabb.min.x; aabb.min.x = aabb.max.x; aabb.max.x = tmp; }
+    if (aabb.min.y > aabb.max.y) { tmp = aabb.min.y; aabb.min.y = aabb.max.y; aabb.max.y = tmp; }
+    if (aabb.min.z > aabb.max.z) { tmp = aabb.min.z; aabb.min.z = aabb.max.z; aabb.max.z = tmp; }
 }
 
 // グリッド描画
@@ -263,27 +204,43 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
     }
 }
 
-// 平面描画
-void DrawPlane(const Plane& plane, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    Vector3 center = Multiply(plane.distance, plane.normal);
+// AABB描画
+void DrawAABB(const AABB& aabb, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
+    // 8頂点を生成
+    Vector3 vertices[8] = {
+        {aabb.min.x, aabb.min.y, aabb.min.z},
+        {aabb.max.x, aabb.min.y, aabb.min.z},
+        {aabb.min.x, aabb.max.y, aabb.min.z},
+        {aabb.max.x, aabb.max.y, aabb.min.z},
+        {aabb.min.x, aabb.min.y, aabb.max.z},
+        {aabb.max.x, aabb.min.y, aabb.max.z},
+        {aabb.min.x, aabb.max.y, aabb.max.z},
+        {aabb.max.x, aabb.max.y, aabb.max.z}
+    };
 
-    Vector3 perpendiculars[4];
-    perpendiculars[0] = Normalize(Perpendicular(plane.normal));
-    perpendiculars[1] = { -perpendiculars[0].x, -perpendiculars[0].y, -perpendiculars[0].z };
-    perpendiculars[2] = Cross(plane.normal, perpendiculars[0]);
-    perpendiculars[3] = { -perpendiculars[2].x, -perpendiculars[2].y, -perpendiculars[2].z };
-
-    Vector3 points[4];
-    for (int32_t index = 0; index < 4; ++index) {
-        Vector3 extend = Multiply(2.0f, perpendiculars[index]);
-        Vector3 point = Add(center, extend);
-        points[index] = Transform(Transform(point, viewProjectionMatrix), viewportMatrix);
+    // スクリーン座標に変換
+    Vector3 screen[8];
+    for (int i = 0; i < 8; ++i) {
+        screen[i] = Transform(Transform(vertices[i], viewProjectionMatrix), viewportMatrix);
     }
 
-    Novice::DrawLine((int)points[0].x, (int)points[0].y, (int)points[2].x, (int)points[2].y, color);
-    Novice::DrawLine((int)points[2].x, (int)points[2].y, (int)points[1].x, (int)points[1].y, color);
-    Novice::DrawLine((int)points[1].x, (int)points[1].y, (int)points[3].x, (int)points[3].y, color);
-    Novice::DrawLine((int)points[3].x, (int)points[3].y, (int)points[0].x, (int)points[0].y, color);
+    // 底面
+    Novice::DrawLine((int)screen[0].x, (int)screen[0].y, (int)screen[1].x, (int)screen[1].y, color);
+    Novice::DrawLine((int)screen[1].x, (int)screen[1].y, (int)screen[3].x, (int)screen[3].y, color);
+    Novice::DrawLine((int)screen[3].x, (int)screen[3].y, (int)screen[2].x, (int)screen[2].y, color);
+    Novice::DrawLine((int)screen[2].x, (int)screen[2].y, (int)screen[0].x, (int)screen[0].y, color);
+
+    // 上面
+    Novice::DrawLine((int)screen[4].x, (int)screen[4].y, (int)screen[5].x, (int)screen[5].y, color);
+    Novice::DrawLine((int)screen[5].x, (int)screen[5].y, (int)screen[7].x, (int)screen[7].y, color);
+    Novice::DrawLine((int)screen[7].x, (int)screen[7].y, (int)screen[6].x, (int)screen[6].y, color);
+    Novice::DrawLine((int)screen[6].x, (int)screen[6].y, (int)screen[4].x, (int)screen[4].y, color);
+
+    // 縦の辺
+    Novice::DrawLine((int)screen[0].x, (int)screen[0].y, (int)screen[4].x, (int)screen[4].y, color);
+    Novice::DrawLine((int)screen[1].x, (int)screen[1].y, (int)screen[5].x, (int)screen[5].y, color);
+    Novice::DrawLine((int)screen[2].x, (int)screen[2].y, (int)screen[6].x, (int)screen[6].y, color);
+    Novice::DrawLine((int)screen[3].x, (int)screen[3].y, (int)screen[7].x, (int)screen[7].y, color);
 }
 
 // Windowsアプリ
@@ -297,11 +254,15 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // 線分
-    Segment segment = { {-0.5f, 0.74f, 0.0f}, {1.0f, 0.5f, 0.0f} };
-
-    // 平面
-    Plane plane = { {0.0f, 1.0f, 0.0f}, 1.0f };
+    // 2つのAABB（実装例の初期値）
+    AABB aabb1 = {
+        {-0.5f, -0.5f, -0.5f},
+        { 0.0f,  0.0f,  0.0f}
+    };
+    AABB aabb2 = {
+        {0.2f, 0.2f, 0.2f},
+        {1.0f, 1.0f, 1.0f}
+    };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
@@ -310,15 +271,18 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("Plane.Normal", &plane.normal.x, 0.01f);
-        plane.normal = Normalize(plane.normal);  // 必ず正規化
-        ImGui::DragFloat("Plane.Distance", &plane.distance, 0.01f);
-        ImGui::DragFloat3("Segment.Origin", &segment.origin.x, 0.01f);
-        ImGui::DragFloat3("Segment.Diff", &segment.diff.x, 0.01f);
+        ImGui::DragFloat3("aabb1.min", &aabb1.min.x, 0.01f);
+        ImGui::DragFloat3("aabb1.max", &aabb1.max.x, 0.01f);
+        ImGui::DragFloat3("aabb2.min", &aabb2.min.x, 0.01f);
+        ImGui::DragFloat3("aabb2.max", &aabb2.max.x, 0.01f);
         ImGui::End();
 
+        // min/maxが入れ替わらないように修正
+        EnsureMinMax(aabb1);
+        EnsureMinMax(aabb2);
+
         // 衝突判定
-        bool collision = IsCollision(segment, plane);
+        bool collision = IsCollision(aabb1, aabb2);
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -330,13 +294,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // 平面描画
-        DrawPlane(plane, viewProjectionMatrix, viewportMatrix, WHITE);
-
-        // 線分描画（衝突時は赤）
-        Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
-        Vector3 end = Transform(Transform(Add(segment.origin, segment.diff), viewProjectionMatrix), viewportMatrix);
-        Novice::DrawLine((int)start.x, (int)start.y, (int)end.x, (int)end.y, collision ? RED : WHITE);
+        // AABB描画（衝突時は片方を赤）
+        DrawAABB(aabb1, viewProjectionMatrix, viewportMatrix, WHITE);
+        DrawAABB(aabb2, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
 
         Novice::EndFrame();
 
