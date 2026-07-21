@@ -1,9 +1,9 @@
 #include <Novice.h>
 #define _USE_MATH_DEFINES
 #include <cmath>
-#include <imgui.h>
+#include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_グリッドと球の描画_ImGui";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_点と線の距離";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -12,15 +12,21 @@ struct Vector3 {
     float z;
 };
 
-// 4x4行列の構造体
-struct Matrix4x4 {
-    float m[4][4];
+// 線分構造体
+struct Segment {
+    Vector3 origin;
+    Vector3 diff;
 };
 
 // 球構造体
 struct Sphere {
     Vector3 center;
     float radius;
+};
+
+// 4x4行列の構造体
+struct Matrix4x4 {
+    float m[4][4];
 };
 
 // 単位行列
@@ -34,7 +40,7 @@ Matrix4x4 MakeIdentity4x4() {
     return result;
 }
 
-// スケール行列
+// スケール
 Matrix4x4 MakeScaleMatrix(const Vector3& scale) {
     Matrix4x4 result = MakeIdentity4x4();
     result.m[0][0] = scale.x;
@@ -43,7 +49,7 @@ Matrix4x4 MakeScaleMatrix(const Vector3& scale) {
     return result;
 }
 
-// 平行移動行列
+// 平行移動
 Matrix4x4 MakeTranslateMatrix(const Vector3& translate) {
     Matrix4x4 result = MakeIdentity4x4();
     result.m[3][0] = translate.x;
@@ -95,14 +101,14 @@ Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
     return result;
 }
 
-// アフィン行列
+// アフィン
 Matrix4x4 MakeAffineMatrix(const Vector3& scale, const Vector3& rotate, const Vector3& translate) {
-    Matrix4x4 scaleM = MakeScaleMatrix(scale);
+    Matrix4x4 s = MakeScaleMatrix(scale);
     Matrix4x4 rx = MakeRotateXMatrix(rotate.x);
     Matrix4x4 ry = MakeRotateYMatrix(rotate.y);
     Matrix4x4 rz = MakeRotateZMatrix(rotate.z);
-    Matrix4x4 rotateM = Multiply(rx, Multiply(ry, rz));
-    Matrix4x4 linear = Multiply(scaleM, rotateM);
+    Matrix4x4 r = Multiply(rx, Multiply(ry, rz));
+    Matrix4x4 linear = Multiply(s, r);
     Matrix4x4 result = linear;
     result.m[3][0] = translate.x;
     result.m[3][1] = translate.y;
@@ -127,22 +133,22 @@ Matrix4x4 MakePerspectiveFovMatrix(float fovY, float aspectRatio, float nearClip
 // ビューポート
 Matrix4x4 MakeViewportMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
     Matrix4x4 result = MakeIdentity4x4();
-    result.m[0][0] = width / 2;
-    result.m[1][1] = -height / 2;
+    result.m[0][0] = width / 2.0f;
+    result.m[1][1] = -height / 2.0f;
     result.m[2][2] = maxDepth - minDepth;
-    result.m[3][0] = left + width / 2;
-    result.m[3][1] = top + height / 2;
+    result.m[3][0] = left + width / 2.0f;
+    result.m[3][1] = top + height / 2.0f;
     result.m[3][2] = minDepth;
     return result;
 }
 
 // ベクトル変換
-Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
+Vector3 Transform(const Vector3& vector, const Matrix4x4& matrix) {
     Vector3 result;
-    result.x = v.x * m.m[0][0] + v.y * m.m[1][0] + v.z * m.m[2][0] + m.m[3][0];
-    result.y = v.x * m.m[0][1] + v.y * m.m[1][1] + v.z * m.m[2][1] + m.m[3][1];
-    result.z = v.x * m.m[0][2] + v.y * m.m[1][2] + v.z * m.m[2][2] + m.m[3][2];
-    float w = v.x * m.m[0][3] + v.y * m.m[1][3] + v.z * m.m[2][3] + m.m[3][3];
+    result.x = vector.x * matrix.m[0][0] + vector.y * matrix.m[1][0] + vector.z * matrix.m[2][0] + matrix.m[3][0];
+    result.y = vector.x * matrix.m[0][1] + vector.y * matrix.m[1][1] + vector.z * matrix.m[2][1] + matrix.m[3][1];
+    result.z = vector.x * matrix.m[0][2] + vector.y * matrix.m[1][2] + vector.z * matrix.m[2][2] + matrix.m[3][2];
+    float w = vector.x * matrix.m[0][3] + vector.y * matrix.m[1][3] + vector.z * matrix.m[2][3] + matrix.m[3][3];
     if (w != 0.0f) {
         result.x /= w;
         result.y /= w;
@@ -151,7 +157,7 @@ Vector3 Transform(const Vector3& v, const Matrix4x4& m) {
     return result;
 }
 
-// 逆行列（簡易）
+// 逆行列
 Matrix4x4 Inverse(const Matrix4x4& m) {
     Matrix4x4 result = m;
     result.m[0][0] = m.m[0][0]; result.m[0][1] = m.m[1][0]; result.m[0][2] = m.m[2][0];
@@ -161,6 +167,32 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
     result.m[3][1] = -(m.m[1][0] * m.m[3][0] + m.m[1][1] * m.m[3][1] + m.m[1][2] * m.m[3][2]);
     result.m[3][2] = -(m.m[2][0] * m.m[3][0] + m.m[2][1] * m.m[3][1] + m.m[2][2] * m.m[3][2]);
     return result;
+}
+
+// 減算
+Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
+    return { v1.x - v2.x, v1.y - v2.y, v1.z - v2.z };
+}
+
+// 加算
+Vector3 Add(const Vector3& v1, const Vector3& v2) {
+    return { v1.x + v2.x, v1.y + v2.y, v1.z + v2.z };
+}
+
+// Project
+Vector3 Project(const Vector3& v1, const Vector3& v2) {
+    float dot = v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+    float len2 = v2.x * v2.x + v2.y * v2.y + v2.z * v2.z;
+    if (len2 == 0.0f) return { 0.0f, 0.0f, 0.0f };
+    float t = dot / len2;
+    return { v2.x * t, v2.y * t, v2.z * t };
+}
+
+// ClosestPoint
+Vector3 ClosestPoint(const Vector3& point, const Segment& segment) {
+    Vector3 p = Subtract(point, segment.origin);
+    Vector3 proj = Project(p, segment.diff);
+    return Add(segment.origin, proj);
 }
 
 // グリッド描画
@@ -190,15 +222,13 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
 
 // 球描画
 void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    const uint32_t kSubdivision = 16;
+    const uint32_t kSubdivision = 12;
     const float kLonEvery = 2.0f * float(M_PI) / float(kSubdivision);
     const float kLatEvery = float(M_PI) / float(kSubdivision);
-
     for (uint32_t latIndex = 0; latIndex < kSubdivision; ++latIndex) {
         float lat = -float(M_PI) / 2.0f + latIndex * kLatEvery;
         for (uint32_t lonIndex = 0; lonIndex < kSubdivision; ++lonIndex) {
             float lon = lonIndex * kLonEvery;
-
             float x0 = sphere.radius * std::cos(lat) * std::cos(lon);
             float y0 = sphere.radius * std::sin(lat);
             float z0 = sphere.radius * std::cos(lat) * std::sin(lon);
@@ -232,37 +262,57 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     char keys[256] = { 0 };
     char preKeys[256] = { 0 };
 
+    // カメラ（前回グリッド表示で使った値）
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
-    Sphere sphere = { {0.0f, 0.0f, 0.0f}, 0.5f };
+
+    // テストデータ
+    Segment segment = { {-2.0f, -1.0f, 0.0f}, {3.0f, 2.0f, 2.0f} };
+    Vector3 point = { -1.5f, 0.6f, 0.6f };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
         memcpy(preKeys, keys, 256);
         Novice::GetHitKeyStateAll(keys);
 
+        // 計算
+        Vector3 project = Project(Subtract(point, segment.origin), segment.diff);
+        Vector3 closestPoint = ClosestPoint(point, segment);
+
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("CameraTranslate", &cameraTranslate.x, 0.01f);
-        ImGui::DragFloat3("CameraRotate", &cameraRotate.x, 0.01f);
-        ImGui::DragFloat3("SphereCenter", &sphere.center.x, 0.01f);
-        ImGui::DragFloat("SphereRadius", &sphere.radius, 0.01f);
+        ImGui::DragFloat3("Point", &point.x, 0.01f);
+        ImGui::DragFloat3("Segment origin", &segment.origin.x, 0.01f);
+        ImGui::DragFloat3("Segment diff", &segment.diff.x, 0.01f);
+        ImGui::InputFloat3("Project", &project.x, "%.3f", ImGuiInputTextFlags_ReadOnly);
         ImGui::End();
 
-        // 更新
-        Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1,1,1 }, cameraRotate, cameraTranslate);
+        // 行列
+        Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
         Matrix4x4 viewMatrix = Inverse(cameraMatrix);
         Matrix4x4 projectionMatrix = MakePerspectiveFovMatrix(0.45f, 1280.0f / 720.0f, 0.1f, 100.0f);
         Matrix4x4 viewProjectionMatrix = Multiply(viewMatrix, projectionMatrix);
-        Matrix4x4 viewportMatrix = MakeViewportMatrix(0, 0, 1280, 720, 0.0f, 1.0f);
+        Matrix4x4 viewportMatrix = MakeViewportMatrix(0.0f, 0.0f, 1280.0f, 720.0f, 0.0f, 1.0f);
 
-        // 描画
+        // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
-        DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, WHITE);
+
+        // 線分描画
+        Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
+        Vector3 end = Transform(Transform(Add(segment.origin, segment.diff), viewProjectionMatrix), viewportMatrix);
+        Novice::DrawLine((int)start.x, (int)start.y, (int)end.x, (int)end.y, WHITE);
+
+        // 点の描画（球で）
+        Sphere pointSphere = { point, 0.01f };
+        Sphere closestPointSphere = { closestPoint, 0.01f };
+        DrawSphere(pointSphere, viewProjectionMatrix, viewportMatrix, RED);
+        DrawSphere(closestPointSphere, viewProjectionMatrix, viewportMatrix, BLACK);
 
         Novice::EndFrame();
 
-        if (preKeys[DIK_ESCAPE] == 0 && keys[DIK_ESCAPE] != 0) break;
+        if (preKeys[DIK_ESCAPE] == 0 && keys[DIK_ESCAPE] != 0) {
+            break;
+        }
     }
 
     Novice::Finalize();
