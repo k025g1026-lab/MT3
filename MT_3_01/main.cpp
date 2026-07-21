@@ -4,7 +4,7 @@
 #include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_線と平面の衝突判定";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_三角形と線の衝突判定";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -19,10 +19,9 @@ struct Segment {
     Vector3 diff;
 };
 
-// 平面構造体
-struct Plane {
-    Vector3 normal;
-    float distance;
+// 三角形構造体
+struct Triangle {
+    Vector3 vertices[3];
 };
 
 // 4x4行列の構造体
@@ -211,31 +210,51 @@ Vector3 Normalize(const Vector3& v) {
     return { v.x / len, v.y / len, v.z / len };
 }
 
-// 法線に垂直なベクトルを1つ求める
-Vector3 Perpendicular(const Vector3& vector) {
-    if (vector.x != 0.0f || vector.y != 0.0f) {
-        return { -vector.y, vector.x, 0.0f };
-    }
-    return { 0.0f, -vector.z, vector.y };
-}
+// 三角形と線分の衝突判定
+bool IsCollision(const Triangle& triangle, const Segment& segment) {
+    // 三角形の辺ベクトル
+    Vector3 v01 = Subtract(triangle.vertices[1], triangle.vertices[0]);
+    Vector3 v12 = Subtract(triangle.vertices[2], triangle.vertices[1]);
+    Vector3 v20 = Subtract(triangle.vertices[0], triangle.vertices[2]);
 
-// 線分と平面の衝突判定
-bool IsCollision(const Segment& segment, const Plane& plane) {
-    // 分母（線分方向と法線の内積）
-    float denom = Dot(segment.diff, plane.normal);
+    // 法線
+    Vector3 normal = Cross(v01, Subtract(triangle.vertices[2], triangle.vertices[0]));
+    float normalLen = Length(normal);
+    if (normalLen < 1e-6f) return false; // 退化三角形
+    normal = Multiply(1.0f / normalLen, normal);
 
-    // 平行の場合
+    // 線分と平面の交差判定
+    float denom = Dot(segment.diff, normal);
     if (std::abs(denom) < 1e-6f) {
-        // 始点が平面上にあるかどうか
-        float dist = Dot(segment.origin, plane.normal) - plane.distance;
-        return std::abs(dist) < 1e-6f;
+        // 平行 → 始点が平面上にあるかで簡易判定（厳密には両方チェック）
+        float dist = Dot(Subtract(segment.origin, triangle.vertices[0]), normal);
+        if (std::abs(dist) > 1e-6f) return false;
+        // ここでは平行で平面上の場合は一旦false（必要なら線分-三角形辺判定を追加）
+        return false;
     }
 
-    // パラメータ t を計算
-    float t = (plane.distance - Dot(segment.origin, plane.normal)) / denom;
+    float t = Dot(Subtract(triangle.vertices[0], segment.origin), normal) / denom;
+    if (t < 0.0f || t > 1.0f) return false; // 線分範囲外
 
-    // 線分の範囲内なら衝突
-    return t >= 0.0f && t <= 1.0f;
+    // 交点 p
+    Vector3 p = Add(segment.origin, Multiply(t, segment.diff));
+
+    // 各辺と p を使ったクロス積
+    Vector3 v0p = Subtract(p, triangle.vertices[0]);
+    Vector3 v1p = Subtract(p, triangle.vertices[1]);
+    Vector3 v2p = Subtract(p, triangle.vertices[2]);
+
+    Vector3 cross01 = Cross(v01, v0p);
+    Vector3 cross12 = Cross(v12, v1p);
+    Vector3 cross20 = Cross(v20, v2p);
+
+    // すべてのクロス積が法線と同じ向きなら内側
+    if (Dot(cross01, normal) >= 0.0f &&
+        Dot(cross12, normal) >= 0.0f &&
+        Dot(cross20, normal) >= 0.0f) {
+        return true;
+    }
+    return false;
 }
 
 // グリッド描画
@@ -263,27 +282,18 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
     }
 }
 
-// 平面描画
-void DrawPlane(const Plane& plane, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    Vector3 center = Multiply(plane.distance, plane.normal);
-
-    Vector3 perpendiculars[4];
-    perpendiculars[0] = Normalize(Perpendicular(plane.normal));
-    perpendiculars[1] = { -perpendiculars[0].x, -perpendiculars[0].y, -perpendiculars[0].z };
-    perpendiculars[2] = Cross(plane.normal, perpendiculars[0]);
-    perpendiculars[3] = { -perpendiculars[2].x, -perpendiculars[2].y, -perpendiculars[2].z };
-
-    Vector3 points[4];
-    for (int32_t index = 0; index < 4; ++index) {
-        Vector3 extend = Multiply(2.0f, perpendiculars[index]);
-        Vector3 point = Add(center, extend);
-        points[index] = Transform(Transform(point, viewProjectionMatrix), viewportMatrix);
+// 三角形描画
+void DrawTriangle(const Triangle& triangle, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
+    Vector3 screen[3];
+    for (int i = 0; i < 3; ++i) {
+        screen[i] = Transform(Transform(triangle.vertices[i], viewProjectionMatrix), viewportMatrix);
     }
-
-    Novice::DrawLine((int)points[0].x, (int)points[0].y, (int)points[2].x, (int)points[2].y, color);
-    Novice::DrawLine((int)points[2].x, (int)points[2].y, (int)points[1].x, (int)points[1].y, color);
-    Novice::DrawLine((int)points[1].x, (int)points[1].y, (int)points[3].x, (int)points[3].y, color);
-    Novice::DrawLine((int)points[3].x, (int)points[3].y, (int)points[0].x, (int)points[0].y, color);
+    Novice::DrawTriangle(
+        (int)screen[0].x, (int)screen[0].y,
+        (int)screen[1].x, (int)screen[1].y,
+        (int)screen[2].x, (int)screen[2].y,
+        color, kFillModeWireFrame
+    );
 }
 
 // Windowsアプリ
@@ -297,11 +307,15 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // 線分
-    Segment segment = { {-0.5f, 0.74f, 0.0f}, {1.0f, 0.5f, 0.0f} };
+    // 三角形
+    Triangle triangle = {
+        {{-1.0f, 0.0f, 0.0f},
+         { 0.0f, 1.0f, 0.0f},
+         { 1.0f, 0.0f, 0.0f}}
+    };
 
-    // 平面
-    Plane plane = { {0.0f, 1.0f, 0.0f}, 1.0f };
+    // 線分
+    Segment segment = { {0.0f, 0.5f, -1.0f}, {0.0f, 0.5f, 2.0f} };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
@@ -310,15 +324,15 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("Plane.Normal", &plane.normal.x, 0.01f);
-        plane.normal = Normalize(plane.normal);  // 必ず正規化
-        ImGui::DragFloat("Plane.Distance", &plane.distance, 0.01f);
+        ImGui::DragFloat3("Triangle.v0", &triangle.vertices[0].x, 0.01f);
+        ImGui::DragFloat3("Triangle.v1", &triangle.vertices[1].x, 0.01f);
+        ImGui::DragFloat3("Triangle.v2", &triangle.vertices[2].x, 0.01f);
         ImGui::DragFloat3("Segment.Origin", &segment.origin.x, 0.01f);
         ImGui::DragFloat3("Segment.Diff", &segment.diff.x, 0.01f);
         ImGui::End();
 
         // 衝突判定
-        bool collision = IsCollision(segment, plane);
+        bool collision = IsCollision(triangle, segment);
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -330,8 +344,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // 平面描画
-        DrawPlane(plane, viewProjectionMatrix, viewportMatrix, WHITE);
+        // 三角形描画
+        DrawTriangle(triangle, viewProjectionMatrix, viewportMatrix, WHITE);
 
         // 線分描画（衝突時は赤）
         Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
