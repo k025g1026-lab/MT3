@@ -189,17 +189,33 @@ Vector3 Project(const Vector3& v1, const Vector3& v2) {
     return { v2.x * t, v2.y * t, v2.z * t };
 }
 
-// ClosestPoint（線分上の最近接点）★ここを修正
+// ClosestPoint（線分上の最近接点）★修正版
 Vector3 ClosestPoint(const Vector3& point, const Segment& segment) {
+    // 始点から点へのベクトル
     Vector3 p = Subtract(point, segment.origin);
-    float len2 = segment.diff.x * segment.diff.x + segment.diff.y * segment.diff.y + segment.diff.z * segment.diff.z;
+
+    // 線分の長さの2乗
+    float len2 = segment.diff.x * segment.diff.x +
+        segment.diff.y * segment.diff.y +
+        segment.diff.z * segment.diff.z;
+
+    // 長さ0の場合は始点を返す
     if (len2 == 0.0f) {
-        return segment.origin; // 線分の長さが0の場合
+        return segment.origin;
     }
+
+    // パラメータ t を計算
     float t = (p.x * segment.diff.x + p.y * segment.diff.y + p.z * segment.diff.z) / len2;
-    // 線分の範囲に制限（0.0f ～ 1.0f）
+
+    // ★線分の範囲に制限（ここが重要）
     t = std::clamp(t, 0.0f, 1.0f);
-    return Add(segment.origin, { segment.diff.x * t, segment.diff.y * t, segment.diff.z * t });
+
+    // 最近接点 = 始点 + t * 差分ベクトル
+    return {
+        segment.origin.x + segment.diff.x * t,
+        segment.origin.y + segment.diff.y * t,
+        segment.origin.z + segment.diff.z * t
+    };
 }
 
 // グリッド描画
