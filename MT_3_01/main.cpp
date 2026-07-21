@@ -1,10 +1,11 @@
+#define NOMINMAX          // Windowsのmin/maxマクロを無効化
 #include <Novice.h>
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_AABBと球の衝突判定";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_AABBと線分の衝突判定";
 
 // 3次元ベクトル構造体
 struct Vector3 {
@@ -13,10 +14,10 @@ struct Vector3 {
     float z;
 };
 
-// 球構造体
-struct Sphere {
-    Vector3 center;
-    float radius;
+// 線分構造体
+struct Segment {
+    Vector3 origin;
+    Vector3 diff;
 };
 
 // AABB構造体
@@ -170,33 +171,68 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
     return result;
 }
 
-// 減算
-Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
-    return { v1.x - v2.x, v1.y - v2.y, v1.z - v2.z };
+// 加算
+Vector3 Add(const Vector3& v1, const Vector3& v2) {
+    return { v1.x + v2.x, v1.y + v2.y, v1.z + v2.z };
 }
 
-// 長さ
-float Length(const Vector3& v) {
-    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+// AABBと線分の衝突判定（Slab法）
+bool IsCollision(const AABB& aabb, const Segment& segment) {
+    float tmin = 0.0f;
+    float tmax = 1.0f;
+
+    // X軸
+    if (std::abs(segment.diff.x) < 1e-6f) {
+        if (segment.origin.x < aabb.min.x || segment.origin.x > aabb.max.x) {
+            return false;
+        }
+    }
+    else {
+        float invD = 1.0f / segment.diff.x;
+        float t1 = (aabb.min.x - segment.origin.x) * invD;
+        float t2 = (aabb.max.x - segment.origin.x) * invD;
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = (std::max)(tmin, t1);
+        tmax = (std::min)(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+
+    // Y軸
+    if (std::abs(segment.diff.y) < 1e-6f) {
+        if (segment.origin.y < aabb.min.y || segment.origin.y > aabb.max.y) {
+            return false;
+        }
+    }
+    else {
+        float invD = 1.0f / segment.diff.y;
+        float t1 = (aabb.min.y - segment.origin.y) * invD;
+        float t2 = (aabb.max.y - segment.origin.y) * invD;
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = (std::max)(tmin, t1);
+        tmax = (std::min)(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+
+    // Z軸
+    if (std::abs(segment.diff.z) < 1e-6f) {
+        if (segment.origin.z < aabb.min.z || segment.origin.z > aabb.max.z) {
+            return false;
+        }
+    }
+    else {
+        float invD = 1.0f / segment.diff.z;
+        float t1 = (aabb.min.z - segment.origin.z) * invD;
+        float t2 = (aabb.max.z - segment.origin.z) * invD;
+        if (t1 > t2) std::swap(t1, t2);
+        tmin = (std::max)(tmin, t1);
+        tmax = (std::min)(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+
+    return true;
 }
 
-// AABBと球の衝突判定
-bool IsCollision(const AABB& aabb, const Sphere& sphere) {
-    // 最近接点を求める（球の中心をAABBの範囲内にclamp）
-    Vector3 closestPoint = {
-        std::clamp(sphere.center.x, aabb.min.x, aabb.max.x),
-        std::clamp(sphere.center.y, aabb.min.y, aabb.max.y),
-        std::clamp(sphere.center.z, aabb.min.z, aabb.max.z)
-    };
-
-    // 最近接点と球の中心との距離
-    float distance = Length(Subtract(closestPoint, sphere.center));
-
-    // 距離が半径以下なら衝突
-    return distance <= sphere.radius;
-}
-
-// min/maxが入れ替わらないように修正
+// min/max保証
 void EnsureMinMax(AABB& aabb) {
     if (aabb.min.x > aabb.max.x) std::swap(aabb.min.x, aabb.max.x);
     if (aabb.min.y > aabb.max.y) std::swap(aabb.min.y, aabb.max.y);
@@ -265,41 +301,6 @@ void DrawAABB(const AABB& aabb, const Matrix4x4& viewProjectionMatrix, const Mat
     Novice::DrawLine((int)screen[3].x, (int)screen[3].y, (int)screen[7].x, (int)screen[7].y, color);
 }
 
-// 球描画
-void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    const uint32_t kSubdivision = 16;
-    const float kLonEvery = 2.0f * float(M_PI) / float(kSubdivision);
-    const float kLatEvery = float(M_PI) / float(kSubdivision);
-    for (uint32_t latIndex = 0; latIndex < kSubdivision; ++latIndex) {
-        float lat = -float(M_PI) / 2.0f + latIndex * kLatEvery;
-        for (uint32_t lonIndex = 0; lonIndex < kSubdivision; ++lonIndex) {
-            float lon = lonIndex * kLonEvery;
-            float x0 = sphere.radius * std::cos(lat) * std::cos(lon);
-            float y0 = sphere.radius * std::sin(lat);
-            float z0 = sphere.radius * std::cos(lat) * std::sin(lon);
-            Vector3 a = { sphere.center.x + x0, sphere.center.y + y0, sphere.center.z + z0 };
-
-            float lonNext = lon + kLonEvery;
-            float x1 = sphere.radius * std::cos(lat) * std::cos(lonNext);
-            float z1 = sphere.radius * std::cos(lat) * std::sin(lonNext);
-            Vector3 b = { sphere.center.x + x1, sphere.center.y + y0, sphere.center.z + z1 };
-
-            float latNext = lat + kLatEvery;
-            float y2 = sphere.radius * std::sin(latNext);
-            float x2 = sphere.radius * std::cos(latNext) * std::cos(lon);
-            float z2 = sphere.radius * std::cos(latNext) * std::sin(lon);
-            Vector3 c = { sphere.center.x + x2, sphere.center.y + y2, sphere.center.z + z2 };
-
-            Vector3 screenA = Transform(Transform(a, viewProjectionMatrix), viewportMatrix);
-            Vector3 screenB = Transform(Transform(b, viewProjectionMatrix), viewportMatrix);
-            Vector3 screenC = Transform(Transform(c, viewProjectionMatrix), viewportMatrix);
-
-            Novice::DrawLine((int)screenA.x, (int)screenA.y, (int)screenB.x, (int)screenB.y, color);
-            Novice::DrawLine((int)screenA.x, (int)screenA.y, (int)screenC.x, (int)screenC.y, color);
-        }
-    }
-}
-
 // Windowsアプリ
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Novice::Initialize(kWindowTitle, 1280, 720);
@@ -311,14 +312,15 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // AABB
+    // 実装例の初期値
     AABB aabb = {
         {-0.5f, -0.5f, -0.5f},
         { 0.5f,  0.5f,  0.5f}
     };
-
-    // 球
-    Sphere sphere = { {1.0f, 1.0f, 1.0f}, 1.0f };
+    Segment segment = {
+        {-0.7f, 0.3f, 0.0f},
+        { 2.0f, -0.5f, 0.0f}
+    };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
@@ -329,15 +331,15 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         ImGui::Begin("Window");
         ImGui::DragFloat3("aabb.min", &aabb.min.x, 0.01f);
         ImGui::DragFloat3("aabb.max", &aabb.max.x, 0.01f);
-        ImGui::DragFloat3("sphere.center", &sphere.center.x, 0.01f);
-        ImGui::DragFloat("sphere.radius", &sphere.radius, 0.01f);
+        ImGui::DragFloat3("segment.origin", &segment.origin.x, 0.01f);
+        ImGui::DragFloat3("segment.diff", &segment.diff.x, 0.01f);
         ImGui::End();
 
         // min/max保証
         EnsureMinMax(aabb);
 
         // 衝突判定
-        bool collision = IsCollision(aabb, sphere);
+        bool collision = IsCollision(aabb, segment);
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -349,11 +351,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // AABB描画
-        DrawAABB(aabb, viewProjectionMatrix, viewportMatrix, WHITE);
+        // AABB描画（衝突時は赤）
+        DrawAABB(aabb, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
 
-        // 球描画（衝突時は赤）
-        DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
+        // 線分描画
+        Vector3 start = Transform(Transform(segment.origin, viewProjectionMatrix), viewportMatrix);
+        Vector3 end = Transform(Transform(Add(segment.origin, segment.diff), viewProjectionMatrix), viewportMatrix);
+        Novice::DrawLine((int)start.x, (int)start.y, (int)end.x, (int)end.y, WHITE);
 
         Novice::EndFrame();
 
