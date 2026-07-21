@@ -4,13 +4,19 @@
 #include <algorithm>
 #include "imgui.h"
 
-const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_AABBとAABBの衝突判定";
+const char kWindowTitle[] = "GC2A_06_ヤナカ_ユウマ_AABBと球の衝突判定";
 
 // 3次元ベクトル構造体
 struct Vector3 {
     float x;
     float y;
     float z;
+};
+
+// 球構造体
+struct Sphere {
+    Vector3 center;
+    float radius;
 };
 
 // AABB構造体
@@ -164,19 +170,37 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
     return result;
 }
 
-// AABB同士の衝突判定
-bool IsCollision(const AABB& a, const AABB& b) {
-    return (a.min.x <= b.max.x && a.max.x >= b.min.x) &&
-        (a.min.y <= b.max.y && a.max.y >= b.min.y) &&
-        (a.min.z <= b.max.z && a.max.z >= b.min.z);
+// 減算
+Vector3 Subtract(const Vector3& v1, const Vector3& v2) {
+    return { v1.x - v2.x, v1.y - v2.y, v1.z - v2.z };
+}
+
+// 長さ
+float Length(const Vector3& v) {
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+// AABBと球の衝突判定
+bool IsCollision(const AABB& aabb, const Sphere& sphere) {
+    // 最近接点を求める（球の中心をAABBの範囲内にclamp）
+    Vector3 closestPoint = {
+        std::clamp(sphere.center.x, aabb.min.x, aabb.max.x),
+        std::clamp(sphere.center.y, aabb.min.y, aabb.max.y),
+        std::clamp(sphere.center.z, aabb.min.z, aabb.max.z)
+    };
+
+    // 最近接点と球の中心との距離
+    float distance = Length(Subtract(closestPoint, sphere.center));
+
+    // 距離が半径以下なら衝突
+    return distance <= sphere.radius;
 }
 
 // min/maxが入れ替わらないように修正
 void EnsureMinMax(AABB& aabb) {
-    float tmp;
-    if (aabb.min.x > aabb.max.x) { tmp = aabb.min.x; aabb.min.x = aabb.max.x; aabb.max.x = tmp; }
-    if (aabb.min.y > aabb.max.y) { tmp = aabb.min.y; aabb.min.y = aabb.max.y; aabb.max.y = tmp; }
-    if (aabb.min.z > aabb.max.z) { tmp = aabb.min.z; aabb.min.z = aabb.max.z; aabb.max.z = tmp; }
+    if (aabb.min.x > aabb.max.x) std::swap(aabb.min.x, aabb.max.x);
+    if (aabb.min.y > aabb.max.y) std::swap(aabb.min.y, aabb.max.y);
+    if (aabb.min.z > aabb.max.z) std::swap(aabb.min.z, aabb.max.z);
 }
 
 // グリッド描画
@@ -206,7 +230,6 @@ void DrawGrid(const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMa
 
 // AABB描画
 void DrawAABB(const AABB& aabb, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
-    // 8頂点を生成
     Vector3 vertices[8] = {
         {aabb.min.x, aabb.min.y, aabb.min.z},
         {aabb.max.x, aabb.min.y, aabb.min.z},
@@ -218,7 +241,6 @@ void DrawAABB(const AABB& aabb, const Matrix4x4& viewProjectionMatrix, const Mat
         {aabb.max.x, aabb.max.y, aabb.max.z}
     };
 
-    // スクリーン座標に変換
     Vector3 screen[8];
     for (int i = 0; i < 8; ++i) {
         screen[i] = Transform(Transform(vertices[i], viewProjectionMatrix), viewportMatrix);
@@ -243,6 +265,41 @@ void DrawAABB(const AABB& aabb, const Matrix4x4& viewProjectionMatrix, const Mat
     Novice::DrawLine((int)screen[3].x, (int)screen[3].y, (int)screen[7].x, (int)screen[7].y, color);
 }
 
+// 球描画
+void DrawSphere(const Sphere& sphere, const Matrix4x4& viewProjectionMatrix, const Matrix4x4& viewportMatrix, uint32_t color) {
+    const uint32_t kSubdivision = 16;
+    const float kLonEvery = 2.0f * float(M_PI) / float(kSubdivision);
+    const float kLatEvery = float(M_PI) / float(kSubdivision);
+    for (uint32_t latIndex = 0; latIndex < kSubdivision; ++latIndex) {
+        float lat = -float(M_PI) / 2.0f + latIndex * kLatEvery;
+        for (uint32_t lonIndex = 0; lonIndex < kSubdivision; ++lonIndex) {
+            float lon = lonIndex * kLonEvery;
+            float x0 = sphere.radius * std::cos(lat) * std::cos(lon);
+            float y0 = sphere.radius * std::sin(lat);
+            float z0 = sphere.radius * std::cos(lat) * std::sin(lon);
+            Vector3 a = { sphere.center.x + x0, sphere.center.y + y0, sphere.center.z + z0 };
+
+            float lonNext = lon + kLonEvery;
+            float x1 = sphere.radius * std::cos(lat) * std::cos(lonNext);
+            float z1 = sphere.radius * std::cos(lat) * std::sin(lonNext);
+            Vector3 b = { sphere.center.x + x1, sphere.center.y + y0, sphere.center.z + z1 };
+
+            float latNext = lat + kLatEvery;
+            float y2 = sphere.radius * std::sin(latNext);
+            float x2 = sphere.radius * std::cos(latNext) * std::cos(lon);
+            float z2 = sphere.radius * std::cos(latNext) * std::sin(lon);
+            Vector3 c = { sphere.center.x + x2, sphere.center.y + y2, sphere.center.z + z2 };
+
+            Vector3 screenA = Transform(Transform(a, viewProjectionMatrix), viewportMatrix);
+            Vector3 screenB = Transform(Transform(b, viewProjectionMatrix), viewportMatrix);
+            Vector3 screenC = Transform(Transform(c, viewProjectionMatrix), viewportMatrix);
+
+            Novice::DrawLine((int)screenA.x, (int)screenA.y, (int)screenB.x, (int)screenB.y, color);
+            Novice::DrawLine((int)screenA.x, (int)screenA.y, (int)screenC.x, (int)screenC.y, color);
+        }
+    }
+}
+
 // Windowsアプリ
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Novice::Initialize(kWindowTitle, 1280, 720);
@@ -254,15 +311,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     Vector3 cameraTranslate = { 0.0f, 1.9f, -6.49f };
     Vector3 cameraRotate = { 0.26f, 0.0f, 0.0f };
 
-    // 2つのAABB（実装例の初期値）
-    AABB aabb1 = {
+    // AABB
+    AABB aabb = {
         {-0.5f, -0.5f, -0.5f},
-        { 0.0f,  0.0f,  0.0f}
+        { 0.5f,  0.5f,  0.5f}
     };
-    AABB aabb2 = {
-        {0.2f, 0.2f, 0.2f},
-        {1.0f, 1.0f, 1.0f}
-    };
+
+    // 球
+    Sphere sphere = { {1.0f, 1.0f, 1.0f}, 1.0f };
 
     while (Novice::ProcessMessage() == 0) {
         Novice::BeginFrame();
@@ -271,18 +327,17 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
         // ImGui
         ImGui::Begin("Window");
-        ImGui::DragFloat3("aabb1.min", &aabb1.min.x, 0.01f);
-        ImGui::DragFloat3("aabb1.max", &aabb1.max.x, 0.01f);
-        ImGui::DragFloat3("aabb2.min", &aabb2.min.x, 0.01f);
-        ImGui::DragFloat3("aabb2.max", &aabb2.max.x, 0.01f);
+        ImGui::DragFloat3("aabb.min", &aabb.min.x, 0.01f);
+        ImGui::DragFloat3("aabb.max", &aabb.max.x, 0.01f);
+        ImGui::DragFloat3("sphere.center", &sphere.center.x, 0.01f);
+        ImGui::DragFloat("sphere.radius", &sphere.radius, 0.01f);
         ImGui::End();
 
-        // min/maxが入れ替わらないように修正
-        EnsureMinMax(aabb1);
-        EnsureMinMax(aabb2);
+        // min/max保証
+        EnsureMinMax(aabb);
 
         // 衝突判定
-        bool collision = IsCollision(aabb1, aabb2);
+        bool collision = IsCollision(aabb, sphere);
 
         // 行列
         Matrix4x4 cameraMatrix = MakeAffineMatrix({ 1.0f, 1.0f, 1.0f }, cameraRotate, cameraTranslate);
@@ -294,9 +349,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         // グリッド描画
         DrawGrid(viewProjectionMatrix, viewportMatrix);
 
-        // AABB描画（衝突時は片方を赤）
-        DrawAABB(aabb1, viewProjectionMatrix, viewportMatrix, WHITE);
-        DrawAABB(aabb2, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
+        // AABB描画
+        DrawAABB(aabb, viewProjectionMatrix, viewportMatrix, WHITE);
+
+        // 球描画（衝突時は赤）
+        DrawSphere(sphere, viewProjectionMatrix, viewportMatrix, collision ? RED : WHITE);
 
         Novice::EndFrame();
 
